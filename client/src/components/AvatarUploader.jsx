@@ -1,4 +1,5 @@
-import { useState, useRef } from "react";
+
+import { useState, useRef, useEffect } from "react";
 import apiClient from "../services/apiClient.js";
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -29,28 +30,141 @@ const ALLOWED = ["image/jpeg", "image/png", "image/webp", "image/gif"];
 
 export default function AvatarUploader() {
   const [file, setFile] = useState(null);
+  const [isDragging, setIsDragging] = useState(false);
+  const [previewUrl, setPreviewUrl] = useState(null);
+  const [error, setError] = useState("");
+  const [progress, setProgress] = useState(0);
+  const [uploadedUrl, setUploadedUrl] = useState("");
+
   const inputRef = useRef(null);
 
-  // Stub upload - replace with FormData + Axios onUploadProgress (Task 4).
+  function handleFile(selectedFile) {
+    if (!selectedFile) return;
+
+    setError("");
+    setUploadedUrl("");
+    setProgress(0);
+
+    if (!ALLOWED.includes(selectedFile.type)) {
+      setFile(null);
+      setPreviewUrl(null);
+      setError("Invalid file type. Please select JPEG, PNG, WEBP, or GIF.");
+      return;
+    }
+
+    if (selectedFile.size > MAX_SIZE) {
+      setFile(null);
+      setPreviewUrl(null);
+      setError("File is too large. Maximum allowed size is 5MB.");
+      return;
+    }
+
+    setFile(selectedFile);
+    setPreviewUrl(URL.createObjectURL(selectedFile));
+  }
+
+  useEffect(() => {
+    return () => {
+      if (previewUrl) {
+        URL.revokeObjectURL(previewUrl);
+      }
+    };
+  }, [previewUrl]);
+
+  function handleDragOver(e) {
+    e.preventDefault();
+    setIsDragging(true);
+  }
+
+  function handleDragLeave(e) {
+    e.preventDefault();
+    setIsDragging(false);
+  }
+
+  function handleDrop(e) {
+    e.preventDefault();
+    setIsDragging(false);
+
+    const droppedFile = e.dataTransfer.files[0];
+    handleFile(droppedFile);
+  }
+
   async function upload() {
     if (!file) return;
-    console.log("TODO: upload", file.name);
+
+    try {
+      setError("");
+      setProgress(0);
+      setUploadedUrl("");
+
+      const formData = new FormData();
+      formData.append("avatar", file);
+
+      const response = await apiClient.post("/api/upload", formData, {
+        onUploadProgress: (event) => {
+          if (event.total) {
+            const percent = Math.round(
+              (event.loaded * 100) / event.total
+            );
+            setProgress(percent);
+          }
+        },
+      });
+
+      setUploadedUrl(response.data.url);
+    } catch (err) {
+      setError(
+        err.response?.data?.message || "Upload failed. Please try again."
+      );
+    }
   }
 
   return (
     <div>
-      <div className="drop-zone" onClick={() => inputRef.current.click()}>
+      <div
+        className={`drop-zone ${isDragging ? "dragging" : ""}`}
+        onClick={() => inputRef.current.click()}
+        onDragOver={handleDragOver}
+        onDragLeave={handleDragLeave}
+        onDrop={handleDrop}
+      >
         <p>Drag an image here, or click to choose</p>
+
         <input
           ref={inputRef}
           type="file"
-          accept="image/*"
+          accept="image/jpeg,image/png,image/webp,image/gif"
           hidden
-          onChange={(e) => setFile(e.target.files[0])}
+          onChange={(e) => handleFile(e.target.files[0])}
         />
       </div>
 
-      <button onClick={upload} disabled={!file}>Upload</button>
+      {previewUrl && (
+        <div className="preview">
+          <img src={previewUrl} alt="Avatar preview" />
+        </div>
+      )}
+
+      {error && <p className="error">{error}</p>}
+
+      <button onClick={upload} disabled={!file}>
+        Upload
+      </button>
+
+      {progress > 0 && (
+        <div className="bar">
+          <div
+            className="fill"
+            style={{ width: `${progress}%` }}
+          ></div>
+        </div>
+      )}
+
+      {uploadedUrl && (
+        <p>
+          Upload successful! URL: {uploadedUrl}
+        </p>
+      )}
     </div>
   );
 }
